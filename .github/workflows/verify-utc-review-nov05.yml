@@ -1,0 +1,36 @@
+name: Verify UTC temporal review
+on:
+  push:
+    branches: [verify/utc-review-nov05]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-builder
+      - name: Format and record source
+        run: |
+          mkdir -p proof
+          cargo fmt --all
+          git diff --binary -- crates/iceberg/src/transform/temporal.rs > proof/format.patch
+          rustc --version | tee proof/rust.txt
+      - name: Temporal regressions and full Iceberg unit tests
+        run: |
+          cargo test -p iceberg --lib transform::temporal --locked 2>&1 | tee proof/temporal.log
+          cargo test -p iceberg --lib --locked 2>&1 | tee proof/unit.log
+      - name: Clippy
+        run: cargo clippy -p iceberg --all-targets --all-features --locked -- -D warnings 2>&1 | tee proof/clippy.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: utc-review-proof
+          path: proof
